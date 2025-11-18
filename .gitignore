@@ -1,0 +1,54 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# Virtual Environment
+venv/
+ENV/
+env/
+
+# IDE files
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Logs
+logs/
+
+# Images
+celeb_images/
+imgs/
+
+# Node.js
+node_modules/
+package-lock.json
+npm-debug.log
+
+# WhatsApp session files
+.wwebjs_auth/
+.wwebjs_cache/
+
+# Environment files
+.env
+
+
+data/

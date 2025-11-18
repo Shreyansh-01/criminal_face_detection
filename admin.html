@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <title>Simple Faiss Admin</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+  <style>
+    .thumb { height:120px; object-fit:cover; width:100%; }
+    pre.log { background:#111;color:#eee;padding:10px; max-height:60vh; overflow:auto; white-space:pre-wrap; }
+  </style>
+</head>
+<body class="bg-light">
+<div class="container py-4">
+  <div class="d-flex justify-content-between align-items-center mb-3">
+    <h3>Simple Faiss Admin</h3>
+    <small class="text-muted">celeb root (server-side): <code>celeb_images</code></small>
+  </div>
+
+  <div class="row">
+    <div class="col-md-4">
+      <div class="card p-3 mb-3">
+        <h5>Identities</h5>
+        <ul id="identities" class="list-group"></ul>
+        <div class="mt-3">
+          <button id="refreshBtn" class="btn btn-sm btn-outline-primary">Refresh</button>
+          <button id="rebuildBtn" class="btn btn-sm btn-warning">Rebuild DB (create-db)</button>
+        </div>
+      </div>
+
+      <div class="card p-3">
+        <h6>Latest Log (latest file)</h6>
+        <pre id="log" class="log">No logs yet</pre>
+        <button id="refreshLog" class="btn btn-sm btn-outline-secondary">Refresh Log</button>
+      </div>
+    </div>
+
+    <div class="col-md-8">
+      <div id="personCard" class="card p-3 mb-3 d-none">
+        <div class="d-flex justify-content-between">
+          <h5 id="personTitle">Person</h5>
+          <button id="closePerson" class="btn btn-sm btn-outline-secondary">Close</button>
+        </div>
+        <p><strong>info.txt</strong></p>
+        <pre id="personInfo" style="background:#f8f9fa;padding:10px"></pre>
+        <h6>Images</h6>
+        <div id="images" class="row gy-2"></div>
+      </div>
+
+      <div class="card p-3 mb-3">
+        <h5>Enroll new person (create folder)</h5>
+        <form id="enrollForm">
+          <div class="mb-2">
+            <input id="enrollName" name="name" class="form-control" placeholder="Person name (spaces allowed)" required>
+          </div>
+          <div class="mb-2">
+            <textarea id="enrollInfo" name="info" class="form-control" placeholder="Info text (info.txt)"></textarea>
+          </div>
+          <div class="mb-2">
+            <input id="enrollFiles" name="images" type="file" multiple accept="image/*" class="form-control" required>
+          </div>
+          <button class="btn btn-success">Create & Upload</button>
+        </form>
+      </div>
+
+      <div class="card p-3 mb-3">
+        <h5>Add image to existing person</h5>
+        <form id="addForm">
+          <div class="mb-2">
+            <input id="addPerson" name="person" class="form-control" placeholder="Person (folder name, spaces allowed)" required>
+          </div>
+          <div class="mb-2">
+            <input id="addFile" name="image" type="file" accept="image/*" class="form-control" required>
+          </div>
+          <button class="btn btn-secondary">Add Image</button>
+        </form>
+      </div>
+
+      <div class="card p-3">
+        <h5>Delete person (folder)</h5>
+        <form id="delForm">
+          <div class="mb-2">
+            <input id="delPerson" name="person" class="form-control" placeholder="Person (folder name exactly as shown above)" required>
+          </div>
+          <button class="btn btn-danger">Delete Folder</button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <div id="alerts" class="mt-3"></div>
+</div>
+
+<script>
+const api = {
+  identities: '/api/identities',
+  person: name => `/api/person/${encodeURIComponent(name)}`,
+  enroll: '/api/enroll',
+  add: '/api/add_image',
+  delete: '/api/delete_person',
+  rebuild: '/api/rebuild_db',
+  latest_log: '/api/latest_log',
+  images: (person, filename) => `/images/${encodeURIComponent(person)}/${encodeURIComponent(filename)}`
+};
+
+function showAlert(msg, type='info', timeout=5000){
+  const a = document.createElement('div');
+  a.className = `alert alert-${type} alert-dismissible`;
+  a.innerHTML = msg + `<button type="button" class="btn-close" data-bs-dismiss="alert"></button>`;
+  document.getElementById('alerts').appendChild(a);
+  if(timeout) setTimeout(()=>a.remove(), timeout);
+}
+
+async function loadIdentities(){
+  const res = await fetch(api.identities);
+  const data = await res.json();
+  const ul = document.getElementById('identities');
+  ul.innerHTML = '';
+  if(!data.identities || data.identities.length===0){
+    ul.innerHTML = '<li class="list-group-item">No identities</li>';
+    return;
+  }
+  data.identities.forEach(([name,count])=>{
+    const li = document.createElement('li');
+    li.className='list-group-item d-flex justify-content-between align-items-center';
+    const a = document.createElement('a');
+    a.href='#';
+    a.textContent = name; // spaces preserved
+    a.onclick = (e)=>{ e.preventDefault(); showPerson(name); };
+    li.appendChild(a);
+    const span = document.createElement('span');
+    span.className='badge bg-primary rounded-pill';
+    span.textContent = count;
+    li.appendChild(span);
+    ul.appendChild(li);
+  });
+}
+
+async function showPerson(name){
+  const res = await fetch(api.person(name));
+  if(!res.ok){ showAlert('Failed to fetch person','danger'); return; }
+  const data = await res.json();
+  document.getElementById('personTitle').textContent = name;
+  document.getElementById('personInfo').textContent = data.info;
+  const imagesDiv = document.getElementById('images');
+  imagesDiv.innerHTML = '';
+  data.images.forEach(img=>{
+    const col = document.createElement('div'); col.className='col-6 col-md-3';
+    const card = document.createElement('div'); card.className='card';
+    const imgEl = document.createElement('img'); imgEl.className='thumb card-img-top';
+    imgEl.src = api.images(name, img);
+    const cb = document.createElement('div'); cb.className='card-body p-2';
+    cb.innerHTML = `<p class="small mb-0 text-muted">${img}</p>`;
+    card.appendChild(imgEl); card.appendChild(cb); col.appendChild(card);
+    imagesDiv.appendChild(col);
+  });
+  document.getElementById('personCard').classList.remove('d-none');
+  document.getElementById('addPerson').value = name;
+}
+
+document.getElementById('closePerson').onclick = ()=> document.getElementById('personCard').classList.add('d-none');
+
+document.getElementById('refreshBtn').onclick = loadIdentities;
+document.getElementById('refreshLog').onclick = loadLog;
+document.getElementById('rebuildBtn').onclick = async ()=>{
+  showAlert('Running rebuild... this may take a while','warning',10000);
+  const res = await fetch(api.rebuild,{ method:'POST' });
+  const j = await res.json();
+  if(j.success) showAlert('Rebuild command finished (check logs).','success',6000);
+  else showAlert('Rebuild failed: ' + (j.error || 'unknown'),'danger',8000);
+  loadLog();
+};
+
+document.getElementById('enrollForm').addEventListener('submit', async (e)=>{
+  e.preventDefault();
+  const form = new FormData();
+  const name = document.getElementById('enrollName').value.trim();
+  if(!name){ showAlert('Name required','danger'); return; }
+  form.append('name', name);
+  form.append('info', document.getElementById('enrollInfo').value || '');
+  const files = document.getElementById('enrollFiles').files;
+  for(let i=0;i<files.length;i++) form.append('images', files[i]);
+  const res = await fetch(api.enroll, { method:'POST', body: form });
+  const j = await res.json();
+  if(j.success) { showAlert(j.message,'success'); loadIdentities(); showPerson(name); }
+  else showAlert(j.error || 'Enroll failed','danger');
+});
+
+document.getElementById('addForm').addEventListener('submit', async (e)=>{
+  e.preventDefault();
+  const form = new FormData();
+  const person = document.getElementById('addPerson').value.trim();
+  if(!person){ showAlert('Person required','danger'); return; }
+  form.append('person', person);
+  const f = document.getElementById('addFile').files[0];
+  if(!f){ showAlert('Image required','danger'); return; }
+  form.append('image', f);
+  const res = await fetch(api.add, { method:'POST', body: form });
+  const j = await res.json();
+  if(j.success) { showAlert(j.message,'success'); loadIdentities(); showPerson(person); }
+  else showAlert(j.error || 'Add image failed','danger');
+});
+
+document.getElementById('delForm').addEventListener('submit', async (e)=>{
+  e.preventDefault();
+  if(!confirm('Delete folder permanently?')) return;
+  const form = new FormData();
+  const person = document.getElementById('delPerson').value.trim();
+  form.append('person', person);
+  const res = await fetch(api.delete, { method:'POST', body: form });
+  const j = await res.json();
+  if(j.success) { showAlert(j.message,'success'); loadIdentities(); document.getElementById('personCard').classList.add('d-none'); }
+  else showAlert(j.error || 'Delete failed','danger');
+});
+
+async function loadLog(){
+  const res = await fetch(api.latest_log);
+  const j = await res.json();
+  document.getElementById('log').textContent = j.content;
+}
+
+(async function init(){
+  await loadIdentities();
+  await loadLog();
+})();
+</script>
+</body>
+</html>
